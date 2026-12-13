@@ -1534,7 +1534,7 @@ test('Telegram voice, contact and location replies still send when the message t
   ]);
 });
 
-test('WhatsApp keeps a linked device through outages and stops after repeated 405s', async (t) => {
+test('WhatsApp keeps a linked device through outages and stops after repeated 405s or 500s', async (t) => {
   type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const settle = async () => {
@@ -1608,6 +1608,29 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   const refused = await restarted.transport.pairing!();
   assert.equal(refused.state, 'failed');
   assert.match(refused.error ?? '', /\(405\)\. Update Nod/);
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+
+  const streamError = await start(saved);
+  const badSession = {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 500 } } },
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    streamError.events.emit('connection.update', badSession);
+    await fiveMinutes();
+    assert.equal((await streamError.transport.pairing!()).state, 'connecting');
+  }
+  streamError.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await streamError.transport.pairing!()).state, 'connected');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    streamError.events.emit('connection.update', badSession);
+    await fiveMinutes();
+    assert.equal((await streamError.transport.pairing!()).state, 'connecting');
+  }
+  streamError.events.emit('connection.update', badSession);
+  const rejected = await streamError.transport.pairing!();
+  assert.equal(rejected.state, 'failed');
+  assert.match(rejected.error ?? '', /saved device session \(500\)/);
   assert.match(saved.get('creds') ?? '', /12025550102/);
 });
 

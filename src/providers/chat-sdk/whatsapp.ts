@@ -96,6 +96,7 @@ export function createWhatsAppLinkedTransport(options: {
   const lifetime = new AbortController();
   let versionChecked = true;
   let refused = 0;
+  let rejected = 0;
   const createSocket =
     options.createSocket ??
     (async (configuration: Parameters<typeof makeWASocket>[0]) => {
@@ -532,6 +533,7 @@ export function createWhatsAppLinkedTransport(options: {
         clearTimeout(expiry);
         attempt = 0;
         refused = 0;
+        rejected = 0;
         quiet(current);
         state = {
           ...state,
@@ -564,7 +566,7 @@ export function createWhatsAppLinkedTransport(options: {
           });
         } else if (
           code === DisconnectReason.connectionReplaced ||
-          code === DisconnectReason.badSession ||
+          (code === DisconnectReason.badSession && ++rejected >= 3) ||
           code === DisconnectReason.forbidden ||
           code === DisconnectReason.multideviceMismatch
         ) {
@@ -589,6 +591,7 @@ export function createWhatsAppLinkedTransport(options: {
           );
         } else {
           if (code !== 405) refused = 0;
+          if (code !== DisconnectReason.badSession) rejected = 0;
           state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
           channel.error = state.error;
           clearTimeout(reconnect);
